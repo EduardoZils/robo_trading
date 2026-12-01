@@ -6,9 +6,12 @@ Este documento descreve **todas** as regras que o robô segue hoje, conferidas d
 
 Os números entre parênteses são os valores atuais do `config.json`. Se você mudar o arquivo,
 a regra continua a mesma, só muda o número. Mudanças no `config.json` só valem depois de religar o robô.
-As exceções são a lista de pares, as **regras de compra** (filtro de tendência, filtro de mercado, horário da bolsa e máximo de posições abertas)
+As exceções são a lista de pares, o **ciclo e o risco** (intervalo entre os ciclos, tamanho de cada compra e limite de
+perda diária), as **regras de compra** (filtro de tendência, filtro de mercado, horário da bolsa e máximo de posições abertas)
 e a **estratégia** (tamanho das velas, RSI máximo, velas de confirmação, stop-loss, take-profit e proteção de ganho), que você
 troca no painel, em **Configurações**, sem religar. Depois de salvas no painel, elas têm prioridade sobre o `config.json`.
+O **modo de operação** (papel, demo ou produção) e as **chaves de API** também são trocados no painel
+(Configurações → Geral), mas o modo só passa a valer depois de religar o robô e o painel.
 Os números deste documento são os da **regra original**; os valores em uso agora aparecem no painel e no log
 (linhas "Regras:" e "Estratégia:").
 
@@ -249,7 +252,22 @@ Para não haver dúvida: o robô **não tem**
 - Compra pelo valor em USDT, arredondado para baixo em 2 casas decimais.
 - A taxa cobrada no próprio ativo é descontada da quantidade registrada.
 - Na venda, vende o menor valor entre a quantidade registrada e o saldo livre do ativo na conta.
-- Banco de dados separado: `dados/robo_demo.db`. Os históricos dos dois modos não se misturam.
+- Banco de dados separado: `dados/robo_demo.db`. Os históricos dos modos não se misturam.
+
+### Modo produção (`"modo": "producao"`): DINHEIRO DE VERDADE
+- Envia ordens a mercado para a sua **conta real** da Binance (`https://api.binance.com`), com o seu dinheiro.
+  Funciona igual ao modo demo (mesmas regras de compra, venda e risco), só que com dinheiro real.
+- Usa chaves próprias (`BINANCE_PROD_API_KEY` e `BINANCE_PROD_API_SECRET` no `chaves.env`), separadas das
+  chaves da Demo. Sem elas, o robô não liga.
+- **Para ligar pelo painel:** cadastrar as chaves da conta real e digitar a frase **OPERAR COM DINHEIRO REAL**.
+  Depois é preciso fechar e abrir de novo o robô e o painel.
+- **Conferência da chave ao ligar:** o robô consulta na Binance as permissões da chave
+  (`/sapi/v1/account/apiRestrictions`) e **se recusa a ligar** se ela puder sacar, fazer transferência interna
+  ou transferência universal, ou se não puder negociar Spot. Se a consulta falhar, o robô também não liga.
+- O tamanho de cada compra é calculado sobre o **USDT livre da conta real inteira**. Se a conta tiver mais
+  dinheiro do que você quer arriscar, deixe no Spot só o valor que o robô pode usar.
+- O log começa com um aviso destacado de que o modo é produção, e o painel mostra **PRODUÇÃO · DINHEIRO REAL**.
+- Banco de dados separado: `dados/robo_producao.db`.
 
 ### Como o resultado é calculado
 - **Resultado de uma operação** = USDT recebido na venda (já sem a taxa) − USDT pago na compra.
@@ -273,19 +291,24 @@ Para não haver dúvida: o robô **não tem**
 
 ## 8. Travas de segurança
 
-- **Conta real bloqueada:** o `url_api` precisa ser `https://demo-api.binance.com`. Com qualquer outro
-  endereço, o robô se recusa a ligar.
-- **Produção só para leitura:** a conexão com a Binance produção nunca recebe chaves, e o código
-  bloqueia qualquer consulta de conta ou envio de ordem por ela.
-- **Chave da Demo:** use só as permissões de leitura e negociação Spot, nunca saque.
-- **Painel só no seu computador:** ele responde apenas em `127.0.0.1` (localhost). Mudanças de pares e
-  de regras exigem um cabeçalho que só o próprio painel envia, então outros sites não conseguem alterá-las.
+- **Endereço da Demo travado:** o `url_api` precisa ser `https://demo-api.binance.com`. Com qualquer outro
+  endereço, o robô se recusa a ligar. O modo produção não usa esse campo: fala sempre com `https://api.binance.com`.
+- **Conta real só no modo produção:** nos modos papel e demo, a conexão com a Binance real nunca recebe chaves,
+  e o código bloqueia qualquer consulta de conta ou envio de ordem por ela.
+- **Modo produção com confirmação e chave conferida:** só liga pelo painel com as chaves da conta real e a frase
+  de confirmação, e o robô não opera se a chave puder sacar ou transferir (veja a seção 6).
+- **Chaves:** use só as permissões de leitura e negociação Spot, nunca saque nem transferências. Elas ficam só no
+  `chaves.env` (fora do GitHub); o painel nunca mostra a chave secreta e da API Key mostra só os 4 últimos caracteres.
+- **Painel só no seu computador:** ele responde apenas em `127.0.0.1` (localhost) e só aceita pedidos endereçados
+  a `127.0.0.1` ou `localhost` na porta dele. Mudanças de pares, regras, modo e chaves exigem também um cabeçalho
+  que só o próprio painel envia, então outros sites não conseguem alterá-las.
 - **Regras salvas pelo painel são conferidas:** a média de tendência precisa ter entre 50 e 500 velas e ser
   mais longa que a média lenta; velas de 15 min, 30 min, 1 h ou 4 h; RSI máximo de 30 a 100; confirmação de
   0 a 3 velas; stop-loss de 0,5% a 20%; take-profit de 0,5% a 50%; proteção de ganho até 20% (ponto de venda
-  até 10%, menor que a alta que liga a proteção). Valores fora disso são recusados com uma mensagem.
-- **Validações do `config.json`:** `modo` precisa ser `papel` ou `demo`; `fonte_precos_no_modo_papel`
-  precisa ser `producao` ou `demo`; o percentual por operação fica entre 0 e 50; o stop-loss precisa
+  até 10%, menor que a alta que liga a proteção); intervalo entre ciclos de 5 a 300 segundos; tamanho de cada
+  compra de 0,5% a 50%; limite de perda diária de 0,5% a 50%. Valores fora disso são recusados com uma mensagem.
+- **Validações do `config.json`:** `modo` precisa ser `papel`, `demo` ou `producao`; `fonte_precos_no_modo_papel`
+  precisa ser `producao` ou `demo`; o percentual por operação fica entre 0,5 e 50; o stop-loss precisa
   ser maior que zero. O take-profit não tem validação.
 
 ---
@@ -297,7 +320,7 @@ Para não haver dúvida: o robô **não tem**
   o log avisa que as posições estão sem vigilância. Quando a conexão volta, ele avisa também.
 - **Erro 5xx da Binance (ex.: 502) em consultas:** tenta de novo até 3 vezes, com espera curta.
 - **Limite de requisições (429/418):** espera o tempo pedido pela Binance antes de tentar de novo.
-- **Erro ao enviar uma ordem (modo demo):** a ordem **não é reenviada**, porque não dá para saber se
+- **Erro ao enviar uma ordem (modos demo e produção):** a ordem **não é reenviada**, porque não dá para saber se
   ela foi executada. Reenviar poderia comprar duas vezes.
 - **Binance fora do ar ao ligar:** o robô espera e tenta de novo a cada 60 s, em vez de fechar.
 - **Erro inesperado num par:** fica registrado no log e o robô segue com os outros pares.
@@ -351,11 +374,11 @@ O **filtro de mercado** também não é copiado: as carteiras ficam sem ele.
 
 | Parâmetro | Valor atual | O que controla |
 |---|---|---|
-| `modo` | `papel` | papel = simula; demo = ordens na conta Demo |
+| `modo` | `papel` | papel = simula; demo = ordens na conta Demo; producao = ordens na conta real (troca no painel, vale ao religar) |
 | `fonte_precos_no_modo_papel` | `producao` | de onde vêm os preços no modo papel |
 | `pares` | BTCUSDT, NVDABUSDT | lista inicial (depois vale a lista do painel) |
 | `intervalo_vela` | `15m` | tamanho de cada vela da estratégia (editável no painel) |
-| `verificar_a_cada_segundos` | 15 | frequência do ciclo (stop, take-profit, preços) |
+| `verificar_a_cada_segundos` | 15 | frequência do ciclo (stop, take-profit, preços) (editável no painel) |
 | `estrategia.media_rapida` | 9 | velas da média rápida |
 | `estrategia.media_lenta` | 21 | velas da média lenta |
 | `estrategia.rsi_periodo` | 14 | velas do RSI |
@@ -365,13 +388,13 @@ O **filtro de mercado** também não é copiado: as carteiras ficam sem ele.
 | `estrategia.filtro_mercado` | `desligado` (não existe no arquivo) | `desligado`, `btc_4h_200` ou `maioria_50d` (editável no painel) |
 | `estrategia.media_tendencia` | 200 | velas da média longa do filtro de tendência (editável no painel) |
 | `estrategia.acoes_somente_no_horario_da_bolsa` | ligado | ações tokenizadas só compram no pregão americano (editável no painel) |
-| `risco.percentual_do_saldo_por_operacao` | 10 | % do USDT disponível em cada compra |
+| `risco.percentual_do_saldo_por_operacao` | 10 | % do USDT disponível em cada compra (editável no painel) |
 | `risco.maximo_posicoes_abertas` | 5 | posições abertas ao mesmo tempo, de 1 a 10 (editável no painel) |
 | `risco.stop_loss_percentual` | 2,0 | queda do preço que força a venda (editável no painel) |
 | `risco.take_profit_percentual` | 4,0 | alta do preço que força a venda (editável no painel) |
 | `risco.protecao_ganho_percentual` | 0 = desligada (não existe no arquivo) | alta que liga a proteção de ganho (editável no painel) |
 | `risco.protecao_ganho_piso_percentual` | 0,2 (não existe no arquivo) | ponto de venda da proteção de ganho (editável no painel) |
-| `risco.perda_maxima_diaria_percentual` | 5,0 | prejuízo do dia que pausa as compras |
+| `risco.perda_maxima_diaria_percentual` | 5,0 | prejuízo do dia que pausa as compras (editável no painel) |
 | `risco.valor_minimo_ordem_usdt` | 10 | valor mínimo de uma compra |
 | `papel.saldo_inicial_usdt` | 1000 | saldo simulado inicial |
 | `papel.taxa_percentual` | 0,1 | taxa simulada por ordem |

@@ -2,13 +2,15 @@
 
 [![Conferência de segurança](https://github.com/EduardoZils/robo_trading/actions/workflows/seguranca.yml/badge.svg)](https://github.com/EduardoZils/robo_trading/actions/workflows/seguranca.yml)
 
-Robô em Python que **compra e vende criptomoedas sozinho**, seguindo regras claras, na conta **Demo** da
-Binance (dinheiro fictício) ou em **modo papel** (simulação no seu próprio computador). Vem com um **painel
+Robô em Python que **compra e vende criptomoedas sozinho**, seguindo regras claras, em **modo papel**
+(simulação no seu próprio computador), na conta **Demo** da Binance (dinheiro fictício) ou, se você ligar
+conscientemente o **modo produção**, na sua conta real. Vem com um **painel
 no navegador** para acompanhar tudo e mudar as regras sem programar, e com uma **comparação ao vivo** de
 várias estratégias lado a lado.
 
 - **Não precisa instalar bibliotecas:** só o Python 3.10 ou mais novo.
-- **Não opera na conta real:** o robô se recusa a ligar se alguém apontar para o endereço da Binance real.
+- **Conta real só com confirmação:** o modo produção exige chaves próprias, uma frase de confirmação no painel
+  e uma chave **sem permissão de saque**; sem isso, o robô não liga.
 - **Feito para estudar:** tudo é explicado em português simples, no painel, no log e no [REGRAS.md](REGRAS.md).
 
 > [!WARNING]
@@ -42,7 +44,7 @@ várias estratégias lado a lado.
 | **Ações tokenizadas** | Pares como `NVDABUSDT` e `TSLABUSDT` só compram no horário da bolsa americana (com feriados e horário de verão). |
 | **Painel no navegador** | Carteira, gráfico de velas com as operações, evolução do patrimônio, última decisão de cada par e todas as configurações. |
 | **Comparação ao vivo** | Cinco carteiras simuladas rodando ao mesmo tempo, cada uma com uma variação da estratégia, para ver qual se sai melhor. |
-| **Dois modos** | **Papel** (simula as ordens no seu computador, sem chaves) e **Demo** (envia ordens de verdade para a conta Demo da Binance). |
+| **Três modos** | **Papel** (simula as ordens no seu computador, sem chaves), **Demo** (ordens na conta Demo da Binance, dinheiro fictício) e **Produção** (ordens na sua conta real, dinheiro de verdade). |
 
 ## Como o robô decide
 
@@ -80,14 +82,15 @@ casos especiais, está no **[REGRAS.md](REGRAS.md)**.
 
 O robô foi feito para ser seguro mesmo nas mãos de quem está começando:
 
-- **Conta real bloqueada:** o `url_api` do `config.json` precisa ser `https://demo-api.binance.com`. Com
-  qualquer outro endereço, o robô não liga.
-- **Binance real só para ler preços:** no modo papel, os preços podem vir da Binance real, mas essa
-  conexão nunca recebe chaves e o código bloqueia qualquer consulta de conta ou envio de ordem por ela.
-- **Chaves fora do repositório:** as chaves da Demo ficam no arquivo `chaves.env`, que o `.gitignore`
-  impede de ir para o GitHub. Crie a chave só com **leitura** e **negociação Spot**, nunca com saque.
-- **Painel só no seu computador:** ele responde apenas em `127.0.0.1`, e outros sites não conseguem
-  mudar as configurações por ele.
+- **Conta real só no modo produção:** nos modos papel e demo, a Binance real é usada só para ler preços,
+  sem chaves, e o código bloqueia qualquer consulta de conta ou envio de ordem por ela.
+- **Modo produção protegido:** só liga pelo painel, com as chaves da conta real cadastradas e a frase
+  **OPERAR COM DINHEIRO REAL** digitada. Ao ligar, o robô consulta as permissões da chave na Binance e
+  **se recusa a operar** se ela puder sacar ou transferir dinheiro.
+- **Chaves fora do repositório:** as chaves ficam no arquivo `chaves.env`, que o `.gitignore` impede de ir
+  para o GitHub. O painel nunca mostra a chave secreta de volta. Crie as chaves só com **leitura** e
+  **negociação Spot**: nunca com saque ou transferências.
+- **Painel só no seu computador:** ele responde apenas em `127.0.0.1` e recusa pedidos de outros sites.
 - **Valores conferidos:** regras salvas no painel fora dos limites permitidos são recusadas com uma
   mensagem explicando o motivo.
 
@@ -142,11 +145,25 @@ No modo Demo o robô envia ordens de verdade para a conta **Demo** da Binance (d
 1. Entre em https://demo.binance.com com sua conta Binance.
 2. Clique no ícone do perfil → **Demo Trading API** → crie uma chave. Deixe ativas apenas **leitura**
    e **negociação Spot**. Nunca ative saque.
-3. Copie `chaves.env.exemplo` para `chaves.env` e cole a API Key e a Secret Key.
-4. No `config.json`, troque `"modo": "papel"` por `"modo": "demo"`.
-5. Ligue o robô de novo.
+3. No painel, abra **Configurações → Geral → Chaves de API**, cole a API Key e a Secret Key da **Conta Demo**,
+   clique em **Salvar chaves** e depois em **Testar**.
+4. Em **Modo de operação**, escolha **Demo** e clique em **Trocar para Demo**.
+5. Feche as janelas do robô e do painel e abra de novo.
 
-O modo papel e o modo Demo usam bancos de dados separados, então os históricos não se misturam.
+### 6. (Avançado) Modo produção: dinheiro de verdade
+
+> [!CAUTION]
+> No modo produção o robô compra e vende com o **seu dinheiro**, na sua conta real da Binance. Ele pode perder
+> dinheiro. Use só valores que você aceita perder e só depois de acompanhar o robô por um bom tempo no papel e na Demo.
+
+1. Em binance.com → **Gerenciamento de API**, crie uma chave só com **leitura** e **negociação Spot**. Deixe
+   **desligados** saque e transferências; se possível, restrinja ao IP do seu computador.
+2. Deixe no Spot **só o valor que o robô pode usar**: cada compra é uma porcentagem do USDT livre da conta.
+3. No painel, cadastre a chave em **Conta real (Produção)** e clique em **Testar**: ele avisa se a chave puder sacar.
+4. Em **Modo de operação**, escolha **Produção**, digite **OPERAR COM DINHEIRO REAL** e clique em **Trocar para Produção**.
+5. Feche as janelas do robô e do painel e abra de novo. O robô confere a chave e só então começa.
+
+Cada modo usa um banco de dados separado, então os históricos não se misturam.
 
 ## O painel
 
@@ -161,14 +178,20 @@ O painel (http://localhost:8050) se atualiza sozinho a cada 15 segundos e mostra
 - **Comparação de estratégias:** tabela e gráfico das carteiras da comparação, quando ela está ligada.
 - **Últimas operações:** cada compra e venda com preço, valor, resultado e motivo.
 
-No botão **Configurações** você muda, **sem religar o robô**:
+No botão **Configurações** abre uma janela com quatro seções:
 
+- **Geral:** tema do painel (claro, escuro ou igual ao sistema), modo de operação (papel, demo ou produção),
+  chaves de API de cada modo e os limites de cada ciclo (intervalo entre os ciclos, tamanho de cada compra e
+  limite de perda diária). Trocar de modo só vale depois de religar o robô e o painel.
 - **Pares analisados:** adicione ou remova moedas (até 20). Um par removido com posição aberta continua
   sendo vigiado até ser vendido.
-- **Regras de compra:** filtro de tendência, filtro de mercado, horário da bolsa para ações tokenizadas e
-  máximo de posições abertas.
-- **Estratégia:** escolha uma estratégia pronta ou ajuste à mão o tamanho das velas (15 min a 4 h), o RSI
-  máximo, as velas de confirmação, o stop-loss, o take-profit e a proteção de ganho.
+- **Compra e venda:** filtro de tendência, filtro de mercado, horário da bolsa para ações tokenizadas,
+  máximo de posições abertas e um resumo de quando o robô vende.
+- **Estratégias:** escolha uma estratégia pronta (os campos mostram os valores dela) ou a **Estratégia
+  customizada**, que libera o tamanho das velas (15 min a 4 h), o RSI máximo, as velas de confirmação, o
+  stop-loss, o take-profit e a proteção de ganho.
+
+Tudo, menos o modo de operação, vale **sem religar o robô**.
 
 ## Comparação de estratégias
 
@@ -194,19 +217,19 @@ pelo painel depois de salvo; o resto só muda editando o arquivo e religando o r
 
 | Campo | Padrão | Para que serve | No painel? |
 |---|---|---|---|
-| `modo` | `papel` | `papel` simula as ordens; `demo` envia para a conta Demo | não |
+| `modo` | `papel` | `papel` simula; `demo` envia para a conta Demo; `producao` envia para a conta real | sim (vale ao religar) |
 | `fonte_precos_no_modo_papel` | `producao` | de onde vêm os preços no modo papel (`producao` só lê, sem chaves) | não |
 | `pares` | BTC e NVDAB | pares da primeira vez que o robô liga | sim |
 | `intervalo_vela` | `15m` | tamanho das velas da estratégia | sim |
-| `verificar_a_cada_segundos` | 15 | intervalo entre os ciclos | não |
+| `verificar_a_cada_segundos` | 15 | intervalo entre os ciclos | sim |
 | `estrategia.media_rapida` / `media_lenta` | 9 / 21 | médias do cruzamento | não |
 | `estrategia.rsi_maximo_para_comprar` | 70 | RSI a partir do qual não compra | sim |
 | `estrategia.filtro_tendencia` / `media_tendencia` | ligado / 200 | só compra acima da média longa | sim |
 | `estrategia.acoes_somente_no_horario_da_bolsa` | ligado | ações tokenizadas só no pregão americano | sim |
-| `risco.percentual_do_saldo_por_operacao` | 10 | % do dinheiro livre em cada compra | não |
+| `risco.percentual_do_saldo_por_operacao` | 10 | % do dinheiro livre em cada compra | sim |
 | `risco.maximo_posicoes_abertas` | 5 | posições abertas ao mesmo tempo | sim |
 | `risco.stop_loss_percentual` / `take_profit_percentual` | 2 / 4 | quedas e altas que forçam a venda | sim |
-| `risco.perda_maxima_diaria_percentual` | 5 | perda no dia que pausa as compras | não |
+| `risco.perda_maxima_diaria_percentual` | 5 | perda no dia que pausa as compras | sim |
 | `papel.saldo_inicial_usdt` / `taxa_percentual` | 1000 / 0,1 | saldo e taxa da simulação | não |
 | `painel.porta` | 8050 | porta do painel no navegador | não |
 
@@ -231,6 +254,7 @@ Tudo fica na pasta `dados/`, que é só sua e não vai para o GitHub:
 |---|---|
 | `dados/robo_papel.db` | saldo simulado, posições, operações e histórico do modo papel |
 | `dados/robo_demo.db` | o mesmo, para o modo Demo |
+| `dados/robo_producao.db` | o mesmo, para o modo produção (conta real) |
 | `dados/robo.log` | registro detalhado de tudo que o robô fez e por quê |
 | `dados/comparacao/*.db` | uma carteira da comparação em cada arquivo |
 | `dados/comparacao/comparacao.log` | registro da comparação |
@@ -271,7 +295,8 @@ robo_trading/
 | `python` não é reconhecido | Reinstale o Python marcando **"Add Python to PATH"** ou use `py` no lugar de `python`. |
 | O robô fecha logo ao ligar | Veja se existe um arquivo `PARAR` na pasta e apague. A mensagem de erro também fica em `dados/robo.log`. |
 | "Por segurança, este robô só opera na conta Demo" | O `url_api` do `config.json` foi alterado. Volte para `https://demo-api.binance.com`. |
-| "Modo demo precisa das chaves" | Crie o `chaves.env` a partir do `chaves.env.exemplo` (passo 5 dos primeiros passos). |
+| "O modo demo precisa das chaves" | Cadastre as chaves da Demo no painel (passo 5 dos primeiros passos). |
+| "o robô NÃO vai ligar em produção" | A chave da conta real pode sacar ou transferir. Desligue essas permissões em binance.com → Gerenciamento de API. |
 | Um par sumiu da lista ao ligar | Ele não existe na fonte de preços. Isso acontece, por exemplo, com ações tokenizadas indisponíveis na sua região. O log avisa. |
 | O painel não abre | Confira se o `abrir_painel.py` está rodando e acesse http://localhost:8050. |
 | O robô não compra nada | Veja o motivo em **Última decisão do robô**: filtro de tendência, filtro de mercado, RSI, limite diário ou máximo de posições. |

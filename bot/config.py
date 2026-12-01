@@ -1,14 +1,30 @@
 """Leitura e validação da configuração."""
 import json
 import os
+import re
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 
-# Única URL aceita para envio de ordens nesta versão: a conta Demo.
+# Endereço da conta Demo: é o único aceito em url_api.
 URL_DEMO = "https://demo-api.binance.com"
-# Produção: usada SOMENTE para ler preços públicos no modo papel. Nunca recebe chaves nem ordens.
+# Binance real (produção). Nos modos papel e demo é usada SOMENTE para ler preços públicos, sem chaves.
+# Só recebe chaves e ordens no modo "producao", que opera dinheiro de verdade (veja REGRAS.md).
 URL_PRODUCAO = "https://api.binance.com"
+
+# Modos de operação. Trocar de modo exige religar o robô e o painel.
+MODOS = {
+    "papel": "Papel: simula as ordens neste computador, sem chaves",
+    "demo": "Demo: envia ordens para a conta Demo da Binance (dinheiro fictício)",
+    "producao": "Produção: envia ordens para a sua conta real da Binance (DINHEIRO DE VERDADE)",
+}
+# Frase que precisa ser digitada no painel para ligar o modo produção
+CONFIRMACAO_PRODUCAO = "OPERAR COM DINHEIRO REAL"
+# Nomes das chaves no arquivo chaves.env, por modo. A Demo mantém os nomes antigos.
+NOMES_CHAVES = {
+    "demo": ("BINANCE_API_KEY", "BINANCE_API_SECRET"),
+    "producao": ("BINANCE_PROD_API_KEY", "BINANCE_PROD_API_SECRET"),
+}
 
 
 def carregar_config(caminho=None):
@@ -16,10 +32,11 @@ def carregar_config(caminho=None):
     with open(caminho, encoding="utf-8") as f:
         cfg = json.load(f)
 
-    if cfg["modo"] not in ("papel", "demo"):
-        raise ValueError('O campo "modo" deve ser "papel" ou "demo".')
+    if cfg["modo"] not in MODOS:
+        raise ValueError('O campo "modo" deve ser "papel", "demo" ou "producao".')
 
-    # Trava de segurança: esta versão nunca fala com a conta real.
+    # Trava de segurança: url_api só aceita a conta Demo. O modo produção não usa url_api:
+    # ele fala sempre com URL_PRODUCAO, e só depois das conferências de iniciar_robo.py.
     if cfg["url_api"].rstrip("/") != URL_DEMO:
         raise ValueError(
             f"Por segurança, este robô só opera na conta Demo ({URL_DEMO}). "
@@ -31,8 +48,8 @@ def carregar_config(caminho=None):
         raise ValueError('fonte_precos_no_modo_papel deve ser "demo" ou "producao".')
 
     r = cfg["risco"]
-    if not 0 < r["percentual_do_saldo_por_operacao"] <= 50:
-        raise ValueError("percentual_do_saldo_por_operacao deve ficar entre 0 e 50.")
+    if not 0.5 <= r["percentual_do_saldo_por_operacao"] <= 50:
+        raise ValueError("percentual_do_saldo_por_operacao deve ficar entre 0,5 e 50.")
     if r["stop_loss_percentual"] <= 0:
         raise ValueError("stop_loss_percentual precisa ser maior que zero.")
     validar_ajustes({}, cfg)  # confere os valores iniciais do filtro de tendência
@@ -72,6 +89,9 @@ _FAIXAS = {
     "take_profit_percentual": (0.5, 50, "O take-profit"),
     "protecao_ganho_percentual": (0, 20, "O gatilho da proteção de ganho"),
     "protecao_ganho_piso_percentual": (0, 10, "O piso da proteção de ganho"),
+    "verificar_a_cada_segundos": (5, 300, "O intervalo entre os ciclos"),
+    "percentual_do_saldo_por_operacao": (0.5, 50, "A porcentagem do saldo em cada compra"),
+    "perda_maxima_diaria_percentual": (0.5, 50, "O limite de perda diária"),
 }
 
 
@@ -90,6 +110,9 @@ def ajustes_padrao(cfg):
         "protecao_ganho_percentual": float(r.get("protecao_ganho_percentual") or 0),
         "protecao_ganho_piso_percentual": float(r.get("protecao_ganho_piso_percentual", 0.2)),
         "filtro_mercado": str(e.get("filtro_mercado", "desligado")),
+        "verificar_a_cada_segundos": int(cfg.get("verificar_a_cada_segundos", 15)),
+        "percentual_do_saldo_por_operacao": float(r["percentual_do_saldo_por_operacao"]),
+        "perda_maxima_diaria_percentual": float(r["perda_maxima_diaria_percentual"]),
     }
 
 
@@ -143,7 +166,7 @@ def validar_ajustes(novos, cfg):
         if chave in ("media_tendencia", "maximo_posicoes_abertas"):
             continue
         if not minimo <= limpo[chave] <= maximo:
-            unidade = "%" if chave.endswith("percentual") else ""
+            unidade = "%" if chave.endswith("percentual") else " segundos" if chave.endswith("segundos") else ""
             fmt = lambda x: f"{x:g}".replace(".", ",") + unidade
             raise ValueError(f"{nome} deve ficar entre {fmt(minimo)} e {fmt(maximo)}.")
     gatilho, piso = limpo["protecao_ganho_percentual"], limpo["protecao_ganho_piso_percentual"]
@@ -154,8 +177,7 @@ def validar_ajustes(novos, cfg):
     return limpo
 
 
-def carregar_chaves(caminho=None):
-    caminho = Path(caminho) if caminho else RAIZ / "chaves.env"
+def _ler_arquivo_chaves(caminho):
     chaves = {}
     if caminho.exists():
         for linha in caminho.read_text(encoding="utf-8").splitlines():
@@ -163,6 +185,86 @@ def carregar_chaves(caminho=None):
             if linha and not linha.startswith("#") and "=" in linha:
                 k, v = linha.split("=", 1)
                 chaves[k.strip()] = v.strip()
-    api_key = os.environ.get("BINANCE_API_KEY") or chaves.get("BINANCE_API_KEY", "")
-    secret = os.environ.get("BINANCE_API_SECRET") or chaves.get("BINANCE_API_SECRET", "")
+    return chaves
+
+
+def carregar_chaves(caminho=None, modo="demo"):
+    """Chaves de API do modo ("demo" ou "producao"). Variáveis de ambiente têm prioridade."""
+    caminho = Path(caminho) if caminho else RAIZ / "chaves.env"
+    chaves = _ler_arquivo_chaves(caminho)
+    nome_key, nome_secret = NOMES_CHAVES[modo]
+    api_key = os.environ.get(nome_key) or chaves.get(nome_key, "")
+    secret = os.environ.get(nome_secret) or chaves.get(nome_secret, "")
     return api_key, secret
+
+
+# Chaves da Binance: letras e números, sem espaços (normalmente 64 caracteres)
+_FORMATO_CHAVE = re.compile(r"[A-Za-z0-9]{16,128}")
+
+
+def salvar_chaves(modo, api_key, secret, caminho=None):
+    """Grava as chaves do modo no chaves.env, mantendo as outras linhas do arquivo."""
+    if modo not in NOMES_CHAVES:
+        raise ValueError("Esse modo não usa chaves.")
+    api_key, secret = str(api_key).strip(), str(secret).strip()
+    if not _FORMATO_CHAVE.fullmatch(api_key) or not _FORMATO_CHAVE.fullmatch(secret):
+        raise ValueError("Chave inválida: cole a API Key e a Secret Key completas, só com letras e números.")
+    caminho = Path(caminho) if caminho else RAIZ / "chaves.env"
+    if caminho.exists():
+        linhas = caminho.read_text(encoding="utf-8").splitlines()
+    else:
+        linhas = ["# Chaves de API da Binance. Nunca compartilhe este arquivo com ninguém.",
+                  "# Crie as chaves só com leitura e negociação Spot. Nunca ative saque."]
+    novos = dict(zip(NOMES_CHAVES[modo], (api_key, secret)))
+    saida = []
+    for linha in linhas:
+        nome = linha.split("=", 1)[0].strip() if "=" in linha and not linha.lstrip().startswith("#") else None
+        if nome in novos:
+            saida.append(f"{nome}={novos.pop(nome)}")
+        else:
+            saida.append(linha)
+    saida += [f"{k}={v}" for k, v in novos.items()]
+    caminho.write_text("\n".join(saida) + "\n", encoding="utf-8")
+
+
+def situacao_chaves(caminho=None):
+    """Quais modos têm chaves cadastradas. Nunca devolve as chaves: só os 4 últimos caracteres da API Key."""
+    saida = {}
+    for modo in NOMES_CHAVES:
+        api_key, secret = carregar_chaves(caminho, modo)
+        saida[modo] = {"configurada": bool(api_key and secret), "final": api_key[-4:] if api_key else ""}
+    return saida
+
+
+def modo_no_arquivo(caminho=None):
+    """Modo gravado no config.json agora (pode ser diferente do modo em que o robô está rodando)."""
+    caminho = Path(caminho) if caminho else RAIZ / "config.json"
+    return json.loads(caminho.read_text(encoding="utf-8")).get("modo")
+
+
+def definir_modo(modo, caminho=None):
+    """Troca o modo no config.json mexendo só nessa linha (o resto do arquivo fica igual)."""
+    if modo not in MODOS:
+        raise ValueError("Modo inválido.")
+    caminho = Path(caminho) if caminho else RAIZ / "config.json"
+    texto = caminho.read_text(encoding="utf-8")
+    novo, n = re.subn(r'("modo"\s*:\s*")[a-z]+(")', lambda m: m.group(1) + modo + m.group(2), texto, count=1)
+    if n != 1:
+        raise ValueError('Não encontrei o campo "modo" no config.json.')
+    json.loads(novo)  # garante que o arquivo continua válido
+    caminho.write_text(novo, encoding="utf-8")
+
+
+def problemas_da_chave_producao(restricoes):
+    """Confere as permissões de uma chave da conta real (resposta de /sapi/v1/account/apiRestrictions).
+    Devolve a lista de problemas; lista vazia = chave segura para o robô."""
+    problemas = []
+    if restricoes.get("enableWithdrawals"):
+        problemas.append("a chave pode SACAR dinheiro (desligue \"Enable Withdrawals\")")
+    if restricoes.get("enableInternalTransfer"):
+        problemas.append("a chave pode transferir dinheiro para outras contas (desligue \"Enable Internal Transfer\")")
+    if restricoes.get("permitsUniversalTransfer"):
+        problemas.append("a chave pode fazer transferências universais (desligue \"Permits Universal Transfer\")")
+    if not restricoes.get("enableSpotAndMarginTrading"):
+        problemas.append("a chave não pode negociar Spot (ligue \"Enable Spot & Margin Trading\")")
+    return problemas

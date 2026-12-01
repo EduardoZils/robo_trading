@@ -9,7 +9,7 @@ if __name__ == "__main__":
     (RAIZ / "dados").mkdir(exist_ok=True)
     banco = Banco(RAIZ / "dados" / f"robo_{cfg['modo']}.db")
     # O painel só consulta a lista de pares: conexão sempre somente leitura, sem chaves.
-    usa_producao = cfg["modo"] == "papel" and cfg["fonte_precos_no_modo_papel"] == "producao"
+    usa_producao = cfg["modo"] == "producao" or (cfg["modo"] == "papel" and cfg["fonte_precos_no_modo_papel"] == "producao")
     exchange = BinanceDemo(URL_PRODUCAO if usa_producao else cfg["url_api"], somente_leitura=True)
     try:
         servir(banco, cfg["modo"], cfg["painel"]["porta"], cfg["pares"], cfg["intervalo_vela"], exchange, cfg)

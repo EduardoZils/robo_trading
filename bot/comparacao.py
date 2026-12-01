@@ -190,13 +190,15 @@ class Comparacao:
         log = logging.getLogger("robo")
         log.info("Comparação iniciada com %d carteiras: %s. Para parar: crie o arquivo %s.",
                  len(self.carteiras), ", ".join(v["nome"] for v, _, _ in self.carteiras), arquivo_parar.name)
-        intervalo = self.cfg["verificar_a_cada_segundos"]
         while True:
             if arquivo_parar.exists():
                 log.warning("Arquivo %s encontrado. Encerrando a comparação.", arquivo_parar.name)
                 break
             inicio = time.time()
             self.ciclo()
+            # Mesmo intervalo do robô principal (copiado do painel junto com as regras gerais)
+            intervalo = self.carteiras[0][2].ajustes["verificar_a_cada_segundos"] if self.carteiras \
+                else self.cfg["verificar_a_cada_segundos"]
             time.sleep(max(5, intervalo - (time.time() - inicio)))
 
 
