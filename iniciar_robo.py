@@ -5,8 +5,8 @@ import time
 from logging.handlers import RotatingFileHandler
 
 from bot.armazenamento import Banco
-from bot.config import RAIZ, URL_PRODUCAO, carregar_chaves, carregar_config
-from bot.corretoras import CorretoraDemo, CorretoraPapel
+from bot.config import RAIZ, URL_PRODUCAO, carregar_chaves, carregar_config, problemas_da_chave_producao
+from bot.corretoras import CorretoraBinance, CorretoraPapel
 from bot.exchange import BinanceDemo, ErroBinance, ErroServidorIndisponivel
 from bot.motor import Robo
 
@@ -25,14 +25,14 @@ def configurar_log():
     raiz.addHandler(arquivo)
 
 
-def aguardar_binance(exchange, banco, pares_padrao, modo_demo):
+def aguardar_binance(exchange, banco, pares_padrao, com_conta):
     """Na largada, espera a Binance responder em vez de fechar o programa.
     Pares que não existem são retirados da lista com um aviso."""
     log = logging.getLogger("robo")
     tentativa = 0
     while True:
         try:
-            if modo_demo:
+            if com_conta:
                 exchange.sincronizar_relogio()
             validos = []
             for par in banco.pares(pares_padrao):
@@ -62,29 +62,52 @@ def aguardar_binance(exchange, banco, pares_padrao, modo_demo):
         time.sleep(60)
 
 
+def conferir_producao(exchange, log):
+    """Antes de operar dinheiro real: a chave não pode sacar nem transferir, e precisa negociar Spot."""
+    log.warning("=" * 78)
+    log.warning("MODO PRODUÇÃO: o robô vai comprar e vender com DINHEIRO DE VERDADE na sua conta da Binance.")
+    log.warning("Para parar: Ctrl+C ou crie o arquivo PARAR. Ao parar, as posições abertas continuam abertas.")
+    log.warning("=" * 78)
+    exchange.sincronizar_relogio()
+    problemas = problemas_da_chave_producao(exchange.restricoes_da_chave())
+    if problemas:
+        raise SystemExit("Por segurança, o robô NÃO vai ligar em produção: " + "; ".join(problemas) +
+                         ". Ajuste a chave em binance.com → Gerenciamento de API e ligue de novo.")
+    log.warning("Chave da conta real conferida: sem saque, sem transferências e com negociação Spot.")
+
+
 def main():
     configurar_log()
     cfg = carregar_config()
-    api_key, secret = carregar_chaves()
-    modo_demo = cfg["modo"] == "demo"
+    modo = cfg["modo"]
     log = logging.getLogger("robo")
-    if not modo_demo and cfg["fonte_precos_no_modo_papel"] == "producao":
+    if modo == "producao":
+        api_key, secret = carregar_chaves(modo="producao")
+        if not api_key or not secret:
+            raise SystemExit("O modo produção precisa das chaves da sua conta real. Cadastre-as no painel, "
+                             "em Configurações → Geral → Chaves de API.")
+        exchange = BinanceDemo(URL_PRODUCAO, api_key, secret)
+        conferir_producao(exchange, log)
+    elif modo == "demo":
+        api_key, secret = carregar_chaves(modo="demo")
+        if not api_key or not secret:
+            raise SystemExit("O modo demo precisa das chaves da conta Demo. Cadastre-as no painel, em "
+                             "Configurações → Geral → Chaves de API (ou copie chaves.env.exemplo para chaves.env).")
+        exchange = BinanceDemo(cfg["url_api"], api_key, secret)
+    elif cfg["fonte_precos_no_modo_papel"] == "producao":
         # Só preços públicos da produção: sem chaves, sem acesso à conta, sem ordens.
         exchange = BinanceDemo(URL_PRODUCAO, somente_leitura=True)
         log.info("Modo papel com preços da Binance PRODUÇÃO (somente leitura, sem chaves, sem ordens).")
     else:
-        exchange = BinanceDemo(cfg["url_api"], api_key, secret)
-        if not modo_demo:
-            log.info("Modo papel com preços da Binance Demo.")
-    banco = Banco(RAIZ / "dados" / f"robo_{cfg['modo']}.db")
-
-    if modo_demo and (not api_key or not secret):
-        raise SystemExit("Modo demo precisa das chaves. Copie chaves.env.exemplo para chaves.env e preencha.")
+        exchange = BinanceDemo(cfg["url_api"], somente_leitura=True)
+        log.info("Modo papel com preços da Binance Demo.")
+    banco = Banco(RAIZ / "dados" / f"robo_{modo}.db")
+    com_conta = modo in ("demo", "producao")
 
     try:
-        aguardar_binance(exchange, banco, cfg["pares"], modo_demo)
-        if modo_demo:
-            corretora = CorretoraDemo(exchange)
+        aguardar_binance(exchange, banco, cfg["pares"], com_conta)
+        if com_conta:
+            corretora = CorretoraBinance(exchange, modo)
         else:
             corretora = CorretoraPapel(exchange, banco, cfg["papel"]["saldo_inicial_usdt"],
                                        cfg["papel"]["taxa_percentual"])

@@ -1,4 +1,4 @@
-"""Conexão com a API Spot da Binance (conta Demo) usando só a biblioteca padrão do Python."""
+"""Conexão com a API Spot da Binance (conta Demo ou real) usando só a biblioteca padrão do Python."""
 import hashlib
 import hmac
 import json
@@ -44,7 +44,7 @@ class BinanceDemo:
             raise ErroBinance("Bloqueado: esta conexão é somente leitura de preços e não pode "
                               "acessar conta nem enviar ordens.")
         params = dict(params or {})
-        headers = {"User-Agent": "robo-trading-demo/1.0"}
+        headers = {"User-Agent": "robo-trading/1.0"}
         if assinado:
             if not self.api_key or not self.secret:
                 raise ErroBinance("Chaves de API ausentes. Preencha o arquivo chaves.env.")
@@ -85,7 +85,7 @@ class BinanceDemo:
                         # A ordem pode ou não ter sido executada: não reenviar às cegas.
                         raise ErroServidorIndisponivel(
                             f"Binance respondeu HTTP {e.code} ao enviar ordem; situação da ordem incerta.") from None
-                    ultimo_erro = ErroServidorIndisponivel(f"Binance Demo indisponível (HTTP {e.code}).")
+                    ultimo_erro = ErroServidorIndisponivel(f"Binance indisponível (HTTP {e.code}).")
                     time.sleep(3 * (tentativa + 1))
                     continue
                 # Erros 4xx não devem ser repetidos (evita ordem duplicada)
@@ -157,6 +157,10 @@ class BinanceDemo:
         return sorted(pares, key=lambda x: x["par"])
 
     # ---------- conta ----------
+    def restricoes_da_chave(self):
+        """Permissões da chave (só existe na Binance real): saque, transferências, negociação Spot..."""
+        return self._requisitar("GET", "/sapi/v1/account/apiRestrictions", assinado=True)
+
     def saldos(self):
         conta = self._requisitar("GET", "/api/v3/account", {"omitZeroBalances": "true"}, assinado=True)
         return {b["asset"]: float(b["free"]) for b in conta["balances"]}

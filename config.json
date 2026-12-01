@@ -1,6 +1,6 @@
 {
   "modo": "papel",
-  "_modo_opcoes": "papel = simula as ordens localmente, sem enviar nada | demo = envia ordens para a conta Demo da Binance",
+  "_modo_opcoes": "papel = simula as ordens localmente, sem enviar nada | demo = envia ordens para a conta Demo da Binance | producao = envia ordens para a sua conta REAL da Binance (dinheiro de verdade). Troque pelo painel (Configurações → Geral).",
 
   "url_api": "https://demo-api.binance.com",
 

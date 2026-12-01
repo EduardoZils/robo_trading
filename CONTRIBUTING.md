@@ -24,11 +24,14 @@ de ir para a branch `main`.
 
 Estas regras protegem o dinheiro de quem usa o robô. PRs que quebrem alguma delas não serão aceitos.
 
-- **Só a conta Demo recebe ordens.** Não remova nem afrouxe a trava `URL_DEMO` em `bot/config.py`.
-  A Binance real (`URL_PRODUCAO`) só pode ser usada para **ler preços públicos**, sem chaves.
+- **Conta real só no modo produção, com as travas dele.** Não remova nem afrouxe a trava `URL_DEMO` em
+  `bot/config.py`, a frase de confirmação do painel nem a conferência de permissões da chave em
+  `iniciar_robo.py` (o robô não pode operar com chave que saca ou transfere). Nos modos papel e demo, a Binance
+  real (`URL_PRODUCAO`) só pode ser usada para **ler preços públicos**, sem chaves.
 - **Nunca envie chaves.** O arquivo `chaves.env` está no `.gitignore` e não pode ir para o repositório.
   Também não coloque chaves, senhas ou tokens no código, nos testes ou nos exemplos.
 - **Sem saque.** O código não pode ter nenhuma chamada de saque ou transferência.
+- **Chaves nunca saem do `chaves.env`.** O painel e o log não podem mostrar a chave secreta.
 - **Não envie seus dados.** A pasta `dados/` (bancos e logs) é de cada pessoa e fica fora do repositório.
 
 ## Estilo do projeto

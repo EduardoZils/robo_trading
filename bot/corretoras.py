@@ -1,7 +1,8 @@
 """Duas formas de executar ordens com a mesma interface:
 
-- CorretoraPapel: simula as ordens no seu computador, com preços reais da Binance Demo.
-- CorretoraDemo:  envia as ordens de verdade para a conta Demo da Binance.
+- CorretoraPapel:   simula as ordens no seu computador, com preços reais.
+- CorretoraBinance: envia as ordens de verdade para a Binance: a conta Demo (modo "demo") ou a
+                    conta real (modo "producao", dinheiro de verdade).
 """
 from .exchange import ErroBinance, arredondar_para_baixo
 
@@ -39,10 +40,11 @@ class CorretoraPapel:
                 "preco_medio": preco, "status": "FILLED"}
 
 
-class CorretoraDemo:
-    modo = "demo"
-
-    def __init__(self, exchange):
+class CorretoraBinance:
+    def __init__(self, exchange, modo="demo"):
+        if modo not in ("demo", "producao"):
+            raise ValueError("CorretoraBinance só opera nos modos demo e producao.")
+        self.modo = modo
         self.ex = exchange
         self.ex.sincronizar_relogio()
 
@@ -59,3 +61,7 @@ class CorretoraDemo:
         base = self.ex.regras(par)["ativo_base"]
         livre = self.ex.saldos().get(base, 0.0)
         return self.ex.vender_a_mercado(par, min(quantidade, livre))
+
+
+# Nome antigo, mantido para quem já usava
+CorretoraDemo = CorretoraBinance

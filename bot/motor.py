@@ -51,7 +51,7 @@ class Robo:
             self.banco.definir("dia_referencia", hoje)
             self.banco.definir("patrimonio_inicio_dia", patrimonio)
         inicio = float(self.banco.obter("patrimonio_inicio_dia", patrimonio))
-        perda_max = inicio * self.risco["perda_maxima_diaria_percentual"] / 100
+        perda_max = inicio * self.ajustes["perda_maxima_diaria_percentual"] / 100
         return self.banco.lucro_do_dia() <= -perda_max
 
     def _patrimonio(self, precos):
@@ -63,7 +63,7 @@ class Robo:
     # ---------- ações ----------
     def _comprar(self, par, motivo):
         saldo = self.corretora.saldo_usdt()
-        valor = saldo * self.risco["percentual_do_saldo_por_operacao"] / 100
+        valor = saldo * self.ajustes["percentual_do_saldo_por_operacao"] / 100
         minimo = max(self.risco["valor_minimo_ordem_usdt"], self.ex.regras(par)["valor_min"])
         if valor < minimo:
             log.warning("%s: valor da ordem (%.2f USDT) abaixo do mínimo (%.2f). Compra ignorada.",
@@ -103,6 +103,9 @@ class Robo:
     def _ler_ajustes(self):
         ajustes = self.banco.ajustes(ajustes_padrao(self.cfg))
         if ajustes != getattr(self, "_ajustes_anteriores", None):
+            log.info("Ciclo a cada %d s | cada compra usa %g%% do saldo livre | limite de perda diária de %g%%.",
+                     ajustes["verificar_a_cada_segundos"], ajustes["percentual_do_saldo_por_operacao"],
+                     ajustes["perda_maxima_diaria_percentual"])
             log.info("Regras: filtro de tendência %s (média de %d velas) | filtro de mercado: %s | "
                      "ações tokenizadas %s | até %d posições abertas.",
                      "LIGADO" if ajustes["filtro_tendencia"] else "desligado", ajustes["media_tendencia"],
@@ -397,7 +400,6 @@ class Robo:
         }, ensure_ascii=False))
 
     def rodar(self):
-        intervalo = self.cfg["verificar_a_cada_segundos"]
         log.info("Robô iniciado no modo %s. Os pares podem ser trocados no painel, em Configurações. "
                  "Para parar: Ctrl+C ou crie o arquivo PARAR.", self.corretora.modo.upper())
         while True:
@@ -409,4 +411,6 @@ class Robo:
                 self.ciclo()
             except Exception as e:
                 log.exception("Erro no ciclo: %s. Tento de novo no próximo.", e)
+            # O intervalo pode ser trocado no painel (Configurações → Geral), sem religar
+            intervalo = self.ajustes["verificar_a_cada_segundos"]
             time.sleep(max(5, intervalo - (time.time() - inicio)))

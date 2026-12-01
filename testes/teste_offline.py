@@ -547,6 +547,175 @@ def main():
     checar('id="ajMercado"' in H2 and all(f'value="{k}"' in H2 for k in FILTROS_MERCADO),
            "painel tem a escolha do filtro de mercado")
 
+    # 15) Janela de configurações com seções e tema claro/escuro
+    checar('<dialog id="cfg"' in H2 and all(f'data-sec="{s}"' in H2 for s in ("geral", "pares", "compra", "estrategias")),
+           "configurações abrem numa janela com as seções Geral, Pares, Compra e venda e Estratégias")
+    checar('name="tema"' in H2 and ":root[data-theme=dark]" in H2 and ":root:not([data-theme=light])" in H2,
+           "painel tem tema claro, escuro ou igual ao sistema")
+    checar('id="estrCampos"' in H2 and "Estratégia customizada" in H2,
+           "estratégia pronta trava os campos; a customizada deixa todos livres")
+
+    # 16) Ciclo e risco no painel, modo produção, chaves de API e a proteção do painel
+    testar_modos_e_chaves(cfg, BinanceFalsa)
+
+
+def testar_modos_e_chaves(cfg, BinanceFalsa):
+    import logging
+    import socket
+    import threading
+    import urllib.error
+    import urllib.request
+
+    import iniciar_robo
+    from bot.config import (CONFIRMACAO_PRODUCAO, carregar_chaves, definir_modo, modo_no_arquivo,
+                            problemas_da_chave_producao, salvar_chaves, situacao_chaves)
+    from bot.corretoras import CorretoraBinance
+    from bot.painel import servir
+
+    raiz = Path(__file__).resolve().parent.parent
+    # Ciclo, tamanho da compra e perda diária: editáveis no painel e usados pelo robô
+    ok = validar_ajustes(dict(ajustes_padrao(cfg), verificar_a_cada_segundos=30, percentual_do_saldo_por_operacao=20,
+                              perda_maxima_diaria_percentual=1), cfg)
+    checar(ok["verificar_a_cada_segundos"] == 30 and ok["percentual_do_saldo_por_operacao"] == 20.0
+           and ok["perda_maxima_diaria_percentual"] == 1.0, "painel aceita intervalo de 30 s, 20% por compra e 1% de perda diária")
+    for ruim in ({"verificar_a_cada_segundos": 2}, {"percentual_do_saldo_por_operacao": 80},
+                 {"perda_maxima_diaria_percentual": 0}):
+        try:
+            validar_ajustes(ruim, cfg)
+            checar(False, f"recusa {ruim}")
+        except ValueError:
+            pass
+    checar(True, "recusa ciclo de 2 s, 80% por compra e perda diária zero")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        ex = BinanceFalsa()
+        banco = Banco(Path(tmp) / "t.db")
+        banco.definir_pares(["TESTEUSDT"])
+        banco.definir_ajustes(ok)
+        robo = Robo(cfg, ex, CorretoraPapel(ex, banco, 1000, 0.1), banco)
+        robo._ler_ajustes()
+        robo._comprar("TESTEUSDT", "teste")
+        compra = banco.operacoes(10)[0]["valor_usdt"]
+        banco.registrar_operacao("papel", "TESTEUSDT", "VENDA", 1, 1, 1, "teste", -15.0)
+        checar(abs(compra - 200) < 1e-6 and robo._limite_diario_atingido(1000),
+               f"robô usa 20% por compra ({compra:.0f} USDT) e para de comprar ao perder 1,5% com limite de 1%")
+        banco.con.close()
+
+    # Modo produção: aceito no config.json; chaves separadas por modo; chave que saca é recusada
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        arq_cfg, arq_ch = Path(tmp) / "config.json", Path(tmp) / "chaves.env"
+        arq_cfg.write_text((raiz / "config.json").read_text(encoding="utf-8"), encoding="utf-8")
+        original = arq_cfg.read_text(encoding="utf-8")
+        definir_modo("producao", arq_cfg)
+        checar(carregar_config(arq_cfg)["modo"] == "producao" and modo_no_arquivo(arq_cfg) == "producao"
+               and arq_cfg.read_text(encoding="utf-8") == original.replace('"modo": "papel"', '"modo": "producao"'),
+               "troca de modo mexe só na linha do modo no config.json")
+        try:
+            definir_modo("real", arq_cfg)
+            checar(False, "recusa modo desconhecido")
+        except ValueError:
+            checar(True, "recusa modo desconhecido")
+        arq_ch.write_text("# comentario\nOUTRA=1\nBINANCE_API_KEY=antiga\n", encoding="utf-8")
+        salvar_chaves("demo", "A" * 64, "B" * 64, arq_ch)
+        salvar_chaves("producao", "C" * 60 + "WXYZ", "D" * 64, arq_ch)
+        texto = arq_ch.read_text(encoding="utf-8")
+        checar(carregar_chaves(arq_ch, "demo") == ("A" * 64, "B" * 64)
+               and carregar_chaves(arq_ch, "producao") == ("C" * 60 + "WXYZ", "D" * 64)
+               and "# comentario" in texto and "OUTRA=1" in texto and "antiga" not in texto,
+               "chaves da Demo e da conta real ficam separadas no chaves.env, sem apagar o resto")
+        sit = situacao_chaves(arq_ch)
+        checar(sit["producao"] == {"configurada": True, "final": "WXYZ"} and "D" * 10 not in json.dumps(sit),
+               "situação das chaves nunca mostra a chave secreta")
+        try:
+            salvar_chaves("producao", "chave com espaço", "x", arq_ch)
+            checar(False, "recusa chave em formato inválido")
+        except ValueError:
+            checar(True, "recusa chave em formato inválido")
+    checar(problemas_da_chave_producao({"enableWithdrawals": True, "enableSpotAndMarginTrading": True})
+           and not problemas_da_chave_producao({"enableSpotAndMarginTrading": True, "enableReading": True}),
+           "chave da conta real que pode sacar é recusada; só leitura + Spot é aceita")
+
+    class BinanceConta:
+        """Conta falsa: permissões da chave configuráveis."""
+        def __init__(self, url="", api_key="", api_secret="", saque=False):
+            self.saque = saque
+
+        def sincronizar_relogio(self):
+            pass
+
+        def restricoes_da_chave(self):
+            return {"enableWithdrawals": self.saque, "enableSpotAndMarginTrading": True}
+
+        def saldos(self):
+            return {"USDT": 1234.5}
+
+    log = logging.getLogger("teste")
+    try:
+        iniciar_robo.conferir_producao(BinanceConta(saque=True), log)
+        checar(False, "robô não liga em produção com chave que pode sacar")
+    except SystemExit:
+        checar(True, "robô não liga em produção com chave que pode sacar")
+    iniciar_robo.conferir_producao(BinanceConta(saque=False), log)
+    checar(CorretoraBinance(BinanceConta(), "producao").modo == "producao", "corretora da conta real registra o modo produção")
+    try:
+        CorretoraBinance(BinanceConta(), "papel")
+        checar(False, "corretora da Binance recusa o modo papel")
+    except ValueError:
+        checar(True, "corretora da Binance recusa o modo papel")
+
+    # Painel: rotas de modo e chaves, com arquivos temporários (nunca mexe no config.json de verdade)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        arq_cfg, arq_ch = Path(tmp) / "config.json", Path(tmp) / "chaves.env"
+        arq_cfg.write_text((raiz / "config.json").read_text(encoding="utf-8"), encoding="utf-8")
+        banco = Banco(Path(tmp) / "p.db")
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            porta = s.getsockname()[1]
+        saque = {"valor": True}
+        threading.Thread(target=servir, daemon=True, kwargs=dict(
+            banco=banco, modo="papel", porta=porta, pares_padrao=["BTCUSDT"], intervalo_vela="15m",
+            exchange=BinanceFalsa(), cfg=cfg, caminho_config=arq_cfg, caminho_chaves=arq_ch,
+            criar_conexao=lambda *a: BinanceConta(saque=saque["valor"]))).start()
+        base = f"http://127.0.0.1:{porta}"
+
+        def pedir(caminho, corpo=None, cabecalhos=None):
+            h = {"Content-Type": "application/json", "X-Painel": "1", **(cabecalhos or {})}
+            req = urllib.request.Request(base + caminho, data=None if corpo is None else json.dumps(corpo).encode(),
+                                         headers=h, method="GET" if corpo is None else "POST")
+            for _ in range(50):
+                try:
+                    with urllib.request.urlopen(req, timeout=5) as r:
+                        return r.status, json.loads(r.read() or b"{}") if "json" in r.headers.get("Content-Type", "") else {}
+                except urllib.error.HTTPError as e:
+                    return e.code, json.loads(e.read() or b"{}")
+                except urllib.error.URLError:
+                    import time
+                    time.sleep(0.1)  # servidor ainda subindo
+            raise RuntimeError("painel de teste não respondeu")
+
+        st, _ = pedir("/api/modo", {"modo": "producao", "confirmacao": CONFIRMACAO_PRODUCAO})
+        st2, _ = pedir("/api/chaves", {"modo": "producao", "api_key": "E" * 60 + "QRST", "secret": "F" * 64},
+                       {"X-Painel": "0"})
+        checar(st == 400 and st2 == 403, "painel não liga produção sem chaves e recusa pedido sem o cabeçalho do painel")
+        st, d = pedir("/api/chaves", {"modo": "producao", "api_key": "E" * 60 + "QRST", "secret": "F" * 64})
+        st_d, dados = pedir("/api/dados")
+        checar(st == 200 and "F" * 10 not in json.dumps(d) and "F" * 10 not in json.dumps(dados)
+               and "E" * 10 not in json.dumps(dados) and dados["chaves"]["producao"]["final"] == "QRST",
+               "painel salva as chaves e nunca devolve a chave secreta nem a API Key inteira")
+        st, d = pedir("/api/modo", {"modo": "producao", "confirmacao": "sim"})
+        checar(st == 400 and modo_no_arquivo(arq_cfg) == "papel", "produção exige a frase de confirmação")
+        st, d = pedir("/api/modo", {"modo": "producao", "confirmacao": CONFIRMACAO_PRODUCAO.lower()})
+        checar(st == 200 and modo_no_arquivo(arq_cfg) == "producao" and "religar" not in d["aviso"].lower()
+               and dados["modo_arquivo"] == "papel", "com chaves e a frase certa, o modo produção é salvo no config.json")
+        st, d = pedir("/api/chaves/testar", {"modo": "producao"})
+        saque["valor"] = False
+        st2, d2 = pedir("/api/chaves/testar", {"modo": "producao"})
+        checar(not d["ok"] and "SACAR" in d["mensagem"] and d2["ok"] and "1.234,50" in d2["mensagem"],
+               "testar chave avisa quando ela pode sacar e mostra o saldo quando está segura")
+        st, _ = pedir("/api/dados", cabecalhos={"Host": f"site-malicioso.com:{porta}"})
+        st2, _ = pedir("/api/modo", {"modo": "papel"}, {"Host": f"site-malicioso.com:{porta}"})
+        checar(st == 403 and st2 == 403, "painel recusa pedidos de outro endereço (proteção contra sites maliciosos)")
+        banco.con.close()
+
 
 if __name__ == "__main__":
     main()
