@@ -1,0 +1,46 @@
+name: Testes
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    name: Testes offline (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Rodar os testes offline
+        run: python -m testes.teste_offline
+
+  seguranca:
+    name: Conferência de segurança
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nenhum arquivo de chaves ou de dados no repositório
+        run: |
+          if git ls-files | grep -E '(^|/)chaves\.env$|^dados/|\.db$'; then
+            echo "::error::Arquivo de chaves ou de dados no repositório. Remova-o do PR."
+            exit 1
+          fi
+      - name: Trava da conta Demo intacta
+        run: |
+          grep -q 'URL_DEMO = "https://demo-api.binance.com"' bot/config.py || {
+            echo "::error::A trava URL_DEMO em bot/config.py foi alterada."; exit 1; }
+          grep -q 'cfg\["url_api"\].rstrip("/") != URL_DEMO' bot/config.py || {
+            echo "::error::A conferência da url_api contra URL_DEMO em bot/config.py foi removida."; exit 1; }

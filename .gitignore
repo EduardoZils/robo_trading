@@ -1,0 +1,27 @@
+# Segredos: NUNCA vão para o GitHub
+chaves.env
+*.env
+!chaves.env.exemplo
+
+# Dados de cada máquina (saldo simulado, operações, logs)
+dados/
+*.db
+*.log
+*.log.*
+
+# Arquivos de parada do robô e da comparação
+PARAR
+PARAR_COMPARACAO
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Editores e ferramentas
+.vscode/
+.idea/
+.claude/
+Thumbs.db
+.DS_Store

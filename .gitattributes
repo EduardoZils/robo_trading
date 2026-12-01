@@ -1,0 +1,3 @@
+# Fins de linha padronizados no repositorio
+* text=auto
+*.bat text eol=crlf

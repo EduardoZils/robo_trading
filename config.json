@@ -1,0 +1,43 @@
+{
+  "modo": "papel",
+  "_modo_opcoes": "papel = simula as ordens localmente, sem enviar nada | demo = envia ordens para a conta Demo da Binance",
+
+  "url_api": "https://demo-api.binance.com",
+
+  "fonte_precos_no_modo_papel": "producao",
+  "_fonte_opcoes": "producao = lê preços públicos da Binance real (sem chaves, sem ordens) | demo = lê preços da Binance Demo. Só vale no modo papel; o modo demo sempre usa a Demo.",
+
+  "pares": ["BTCUSDT", "NVDABUSDT"],
+  "intervalo_vela": "15m",
+  "verificar_a_cada_segundos": 15,
+
+  "estrategia": {
+    "media_rapida": 9,
+    "media_lenta": 21,
+    "rsi_periodo": 14,
+    "rsi_maximo_para_comprar": 70,
+    "filtro_tendencia": true,
+    "media_tendencia": 200,
+    "acoes_somente_no_horario_da_bolsa": true,
+    "_obs_ajustes": "filtro_tendencia, media_tendencia e acoes_somente_no_horario_da_bolsa são só o ponto de partida: depois de salvar no painel (Configurações), vale o que foi salvo lá."
+  },
+
+  "risco": {
+    "percentual_do_saldo_por_operacao": 10,
+    "maximo_posicoes_abertas": 5,
+    "_obs_maximo_posicoes": "maximo_posicoes_abertas também é só o ponto de partida: depois de salvar no painel (Configurações), vale o que foi salvo lá.",
+    "stop_loss_percentual": 2.0,
+    "take_profit_percentual": 4.0,
+    "perda_maxima_diaria_percentual": 5.0,
+    "valor_minimo_ordem_usdt": 10
+  },
+
+  "papel": {
+    "saldo_inicial_usdt": 1000,
+    "taxa_percentual": 0.1
+  },
+
+  "painel": {
+    "porta": 8050
+  }
+}
