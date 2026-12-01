@@ -92,7 +92,7 @@ e continua cuidando delas.
 ## Contribuir
 Sugestões e correções são bem-vindas por **Pull Request**. Leia antes o [CONTRIBUTING.md](CONTRIBUTING.md):
 ele explica como propor uma mudança e as regras de segurança que todo PR precisa respeitar.
-Os testes (`python -m testes.teste_offline`) rodam sozinhos no GitHub em cada Pull Request.
+Antes de abrir o PR, rode os testes no seu computador (`python -m testes.teste_offline`).
 
 ## Avisos importantes
 - Resultados na conta Demo não garantem resultados na conta real: na real há mais deslizamento de

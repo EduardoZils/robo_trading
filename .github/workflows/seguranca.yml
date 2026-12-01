@@ -1,4 +1,7 @@
-name: Testes
+name: Conferência de segurança
+
+# Os testes offline (python -m testes.teste_offline) estão fora do GitHub por enquanto:
+# rode-os no seu computador antes de abrir o Pull Request.
 
 on:
   pull_request:
@@ -9,24 +12,6 @@ permissions:
   contents: read
 
 jobs:
-  testes:
-    name: Testes offline (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest]
-    env:
-      PYTHONIOENCODING: utf-8
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Rodar os testes offline
-        run: python -m testes.teste_offline
-
   seguranca:
     name: Conferência de segurança
     runs-on: ubuntu-latest

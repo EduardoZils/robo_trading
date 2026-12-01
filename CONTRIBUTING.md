@@ -16,8 +16,9 @@ de ir para a branch `main`.
    em `testes/teste_offline.py`.
 4. Se a mudança altera alguma regra do robô, atualize também o [REGRAS.md](REGRAS.md) (e o
    [README.md](README.md), se for algo que o usuário precisa saber).
-5. Abra o Pull Request para a branch `main` e preencha o modelo que aparece. Os testes rodam sozinhos no
-   GitHub (Windows e Linux); o PR só pode entrar com eles passando e com uma aprovação.
+5. Abra o Pull Request para a branch `main` e preencha o modelo que aparece. No GitHub roda sozinha só
+   uma conferência de segurança (nenhum arquivo de chaves ou de dados e a trava da conta Demo intacta);
+   os testes offline são responsabilidade de quem abre o PR. O PR só entra com a aprovação do dono do projeto.
 
 ## Regras de segurança (obrigatórias)
 

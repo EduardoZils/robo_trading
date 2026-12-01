@@ -18,6 +18,20 @@ from bot.exchange import arredondar_para_baixo
 from bot.indicadores import media_movel_exponencial, rsi
 from bot.motor import Robo
 
+# Nos testes todos os bancos são temporários: não precisam esperar o disco confirmar cada gravação.
+# Sem isso, nas máquinas Windows do GitHub os testes levavam mais de 15 minutos. O robô de verdade
+# continua gravando com segurança (este ajuste só vale dentro dos testes).
+_abrir_banco = Banco.__init__
+
+
+def _abrir_banco_rapido(self, *args, **kwargs):
+    _abrir_banco(self, *args, **kwargs)
+    self.con.execute("PRAGMA synchronous=OFF")
+    self.con.execute("PRAGMA journal_mode=MEMORY")
+
+
+Banco.__init__ = _abrir_banco_rapido
+
 
 class BinanceFalsa:
     """Gera uma série de preços com tendência de alta, queda forte e recuperação."""
