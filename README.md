@@ -1,102 +1,283 @@
 # Robô de trading — Binance Demo
 
-Robô em Python que compra e vende automaticamente na conta **Demo** da Binance (dinheiro fictício).
-Não precisa instalar nenhuma biblioteca: só o Python 3.10 ou mais novo.
+[![Conferência de segurança](https://github.com/EduardoZils/robo_trading/actions/workflows/seguranca.yml/badge.svg)](https://github.com/EduardoZils/robo_trading/actions/workflows/seguranca.yml)
 
-> **Segurança:** esta versão só aceita o endereço da conta Demo (`https://demo-api.binance.com`).
-> Se alguém trocar para o endereço da conta real, o robô se recusa a ligar.
+Robô em Python que **compra e vende criptomoedas sozinho**, seguindo regras claras, na conta **Demo** da
+Binance (dinheiro fictício) ou em **modo papel** (simulação no seu próprio computador). Vem com um **painel
+no navegador** para acompanhar tudo e mudar as regras sem programar, e com uma **comparação ao vivo** de
+várias estratégias lado a lado.
 
-## Como funciona
+- **Não precisa instalar bibliotecas:** só o Python 3.10 ou mais novo.
+- **Não opera na conta real:** o robô se recusa a ligar se alguém apontar para o endereço da Binance real.
+- **Feito para estudar:** tudo é explicado em português simples, no painel, no log e no [REGRAS.md](REGRAS.md).
 
-> A descrição completa de todas as regras (estratégia, stop-loss, take-profit, limites e falhas)
-> está em [REGRAS.md](REGRAS.md).
+> [!WARNING]
+> Isto é uma ferramenta de estudo, **não uma recomendação de investimento**. Resultados na conta Demo ou
+> no papel não garantem resultados com dinheiro de verdade.
 
-A cada 15 segundos o robô:
+## Índice
 
-1. Lê o preço atual e as velas de 15 minutos de cada par (cerca de 10 dias de histórico por par).
-2. **Proteção:** se houver posição aberta e o preço cair 2% (stop-loss) ou subir 4% (take-profit), vende na hora.
-3. **Estratégia:** quando uma vela fecha, compara a média rápida (9) com a lenta (21):
-   - média rápida cruza **para cima**, o preço está acima da média de 200 velas (filtro de tendência)
-     e o RSI está abaixo de 70 → **compra** com 10% do saldo;
-   - média rápida cruza **para baixo** → **vende**.
-   - Ações tokenizadas (TSLAB, NVDAB…) só compram no horário da bolsa americana.
-   - O filtro de tendência e o horário da bolsa podem ser ligados e desligados no painel, em Configurações.
-   - O **filtro de mercado** (Configurações → Regras de compra) pausa as compras novas quando o mercado de
-     cripto como um todo está em queda. As vendas continuam normais.
-   - Em Configurações → **Estratégia** dá para escolher uma estratégia pronta (as mesmas da comparação)
-     ou ajustar à mão o tamanho das velas, o RSI máximo, o stop-loss, o take-profit e a proteção de ganho.
-     Os números desta página são os da regra original.
-4. **Limites:** no máximo 5 posições abertas (dá para mudar no painel, em Configurações); se perder 5% no dia, para de comprar até o dia seguinte.
-5. Registra tudo no banco de dados local (`dados/`), que alimenta o painel.
+- [O que ele faz](#o-que-ele-faz)
+- [Como o robô decide](#como-o-robô-decide)
+- [Segurança](#segurança)
+- [Instalação](#instalação)
+- [Primeiros passos](#primeiros-passos)
+- [O painel](#o-painel)
+- [Comparação de estratégias](#comparação-de-estratégias)
+- [Configurações](#configurações)
+- [Ligar, parar e religar](#ligar-parar-e-religar)
+- [Onde ficam os dados](#onde-ficam-os-dados)
+- [Estrutura do projeto](#estrutura-do-projeto)
+- [Problemas comuns](#problemas-comuns)
+- [Contribuir](#contribuir)
 
-Todos esses números ficam em `config.json` e você pode alterá-los.
+## O que ele faz
 
-No painel, clique em um ativo do quadro **Carteira** para ver o gráfico de velas dele com as médias e as operações do robô.
+| Recurso | Em poucas palavras |
+|---|---|
+| **Estratégia de médias** | Compra quando a média rápida (9 velas) cruza para cima da lenta (21 velas) e vende quando cruza para baixo. |
+| **Filtros de compra** | RSI (não compra preço "esticado demais"), filtro de tendência (só compra acima da média de 200 velas) e filtro de mercado (pausa as compras quando o mercado de cripto inteiro está em queda). |
+| **Proteções** | Stop-loss, take-profit e proteção de ganho opcional, conferidos a cada 15 segundos, sem esperar a vela fechar. |
+| **Limites de risco** | Cada compra usa só 10% do dinheiro livre, no máximo 5 posições ao mesmo tempo e pausa nas compras se perder 5% no dia. |
+| **Ações tokenizadas** | Pares como `NVDABUSDT` e `TSLABUSDT` só compram no horário da bolsa americana (com feriados e horário de verão). |
+| **Painel no navegador** | Carteira, gráfico de velas com as operações, evolução do patrimônio, última decisão de cada par e todas as configurações. |
+| **Comparação ao vivo** | Cinco carteiras simuladas rodando ao mesmo tempo, cada uma com uma variação da estratégia, para ver qual se sai melhor. |
+| **Dois modos** | **Papel** (simula as ordens no seu computador, sem chaves) e **Demo** (envia ordens de verdade para a conta Demo da Binance). |
 
-## Passo a passo
+## Como o robô decide
 
-### 1. Instale o Python
-Baixe em https://www.python.org/downloads/. No Windows, marque **"Add Python to PATH"** na instalação.
+A cada 15 segundos o robô roda um ciclo. As **saídas de proteção** são conferidas sempre; a **estratégia**
+só decide quando uma vela de 15 minutos fecha.
 
-### Atalho no Windows
-Dê dois cliques em **`INICIAR_ROBO.bat`** para ligar o robô e em **`ABRIR_PAINEL.bat`** para abrir o painel.
-Se algo der errado, a janela fica aberta mostrando o erro.
+```mermaid
+flowchart TD
+    A[Lê o preço de cada par] --> B{Tem posição aberta?}
+    B -- sim --> C{Stop-loss, proteção de ganho<br>ou take-profit?}
+    C -- sim --> V[VENDE]
+    C -- não --> D
+    B -- não --> D{Fechou uma vela nova?}
+    D -- não --> F[Espera o próximo ciclo]
+    D -- sim --> E{Sinal da estratégia}
+    E -- média rápida cruzou para baixo --> V
+    E -- média rápida cruzou para cima --> G{Filtros de compra}
+    G -- RSI abaixo de 70, acima da média de 200,<br>mercado liberado, limites ok --> K[COMPRA com 10% do saldo livre]
+    G -- algum filtro bloqueou --> F
+    E -- nenhum cruzamento --> F
+```
 
-### 2. Teste sem internet (opcional)
-Abra o terminal na pasta do projeto e rode:
+**Regra original** (os valores do `config.json`):
+
+- **Compra** quando a média rápida (9) cruza para cima da lenta (21), o preço está acima da média de
+  200 velas (filtro de tendência) e o RSI está abaixo de 70.
+- **Vende** quando a média rápida cruza para baixo da lenta, quando o preço cai 2% desde a compra
+  (stop-loss) ou quando sobe 4% (take-profit).
+- Taxa simulada de **0,1%** em cada compra e em cada venda; o resultado de cada operação já vem sem as taxas.
+
+Todos esses números podem ser trocados no painel. A descrição completa de cada regra, com exemplos e
+casos especiais, está no **[REGRAS.md](REGRAS.md)**.
+
+## Segurança
+
+O robô foi feito para ser seguro mesmo nas mãos de quem está começando:
+
+- **Conta real bloqueada:** o `url_api` do `config.json` precisa ser `https://demo-api.binance.com`. Com
+  qualquer outro endereço, o robô não liga.
+- **Binance real só para ler preços:** no modo papel, os preços podem vir da Binance real, mas essa
+  conexão nunca recebe chaves e o código bloqueia qualquer consulta de conta ou envio de ordem por ela.
+- **Chaves fora do repositório:** as chaves da Demo ficam no arquivo `chaves.env`, que o `.gitignore`
+  impede de ir para o GitHub. Crie a chave só com **leitura** e **negociação Spot**, nunca com saque.
+- **Painel só no seu computador:** ele responde apenas em `127.0.0.1`, e outros sites não conseguem
+  mudar as configurações por ele.
+- **Valores conferidos:** regras salvas no painel fora dos limites permitidos são recusadas com uma
+  mensagem explicando o motivo.
+
+## Instalação
+
+1. **Instale o Python 3.10 ou mais novo** em https://www.python.org/downloads/. No Windows, marque
+   **"Add Python to PATH"** na instalação.
+2. **Baixe o projeto**, de um destes jeitos:
+   - com Git: `git clone https://github.com/EduardoZils/robo_trading.git`
+   - sem Git: no GitHub, clique em **Code → Download ZIP** e descompacte a pasta.
+3. Pronto: não há nada para instalar com `pip`.
+
+## Primeiros passos
+
+### 1. Rode os testes (opcional, sem internet)
+
+Na pasta do projeto, abra o terminal e rode:
+
 ```
 python -m testes.teste_offline
 ```
-Todas as linhas devem mostrar `OK`.
 
-### 3. Rode no modo papel (sem chaves)
-Com `"modo": "papel"` em `config.json`, o robô usa preços reais da Binance Demo, mas simula as
-ordens no seu computador com 1.000 USDT fictícios. É o jeito mais seguro de começar.
-```
-python iniciar_robo.py
-```
-Em outro terminal, abra o painel e acesse http://localhost:8050 no navegador:
-```
-python abrir_painel.py
-```
+Todas as linhas devem mostrar `OK`. Leva menos de um minuto.
 
-### 4. Passe para o modo demo (ordens na conta Demo)
+### 2. Ligue o robô no modo papel
+
+O `config.json` já vem com `"modo": "papel"`: o robô usa preços reais, mas simula as ordens no seu
+computador com **1.000 USDT fictícios**. É o jeito mais seguro de começar e não precisa de conta na Binance.
+
+- **Windows:** dê dois cliques em **`INICIAR_ROBO.bat`**.
+- **Qualquer sistema:** `python iniciar_robo.py`
+
+### 3. Abra o painel
+
+- **Windows:** dê dois cliques em **`ABRIR_PAINEL.bat`** (o navegador abre sozinho).
+- **Qualquer sistema:** `python abrir_painel.py` e acesse http://localhost:8050
+
+O robô e o painel são programas separados: deixe os dois abertos. Se algo der errado, a janela fica
+aberta mostrando o erro.
+
+### 4. (Opcional) Ligue a comparação de estratégias
+
+- **Windows:** dê dois cliques em **`COMPARAR_ESTRATEGIAS.bat`**.
+- **Qualquer sistema:** `python iniciar_comparacao.py`
+
+O resultado aparece no painel, no quadro **Comparação de estratégias**.
+
+### 5. (Opcional) Passe para o modo Demo
+
+No modo Demo o robô envia ordens de verdade para a conta **Demo** da Binance (dinheiro fictício):
+
 1. Entre em https://demo.binance.com com sua conta Binance.
-2. Clique no ícone do perfil → **Demo Trading API** → crie uma chave.
-   Deixe ativas apenas **leitura** e **negociação Spot**. Nunca ative saque.
+2. Clique no ícone do perfil → **Demo Trading API** → crie uma chave. Deixe ativas apenas **leitura**
+   e **negociação Spot**. Nunca ative saque.
 3. Copie `chaves.env.exemplo` para `chaves.env` e cole a API Key e a Secret Key.
-4. Em `config.json`, troque `"modo": "papel"` por `"modo": "demo"`.
-5. Rode `python iniciar_robo.py` de novo.
+4. No `config.json`, troque `"modo": "papel"` por `"modo": "demo"`.
+5. Ligue o robô de novo.
 
-O modo papel e o modo demo usam bancos de dados separados, então os históricos não se misturam.
+O modo papel e o modo Demo usam bancos de dados separados, então os históricos não se misturam.
 
-## Como parar
-- `Ctrl+C` no terminal do robô, **ou**
-- crie um arquivo chamado `PARAR` (sem extensão) na pasta do projeto. Apague-o para poder ligar de novo.
+## O painel
 
-Ao parar, as posições abertas **continuam abertas** na conta Demo. Ao religar, o robô as reconhece
-e continua cuidando delas.
+O painel (http://localhost:8050) se atualiza sozinho a cada 15 segundos e mostra:
 
-## Arquivos
-| Arquivo | Para que serve |
+- **Resumo:** patrimônio estimado, resultado total, resultado do dia e acerto das operações fechadas.
+- **Carteira:** o dinheiro livre e cada moeda comprada, com o lucro ou prejuízo do momento. Clique em
+  um ativo para ver o **gráfico de velas** dele, com as médias que o robô usa, as compras e vendas, o
+  stop-loss e o take-profit. Dá para dar zoom e arrastar para os lados.
+- **Última decisão do robô:** o que ele decidiu em cada par e o motivo, em linguagem simples.
+- **Evolução do patrimônio:** gráfico com zoom e escolha do período (1 hora a tudo).
+- **Comparação de estratégias:** tabela e gráfico das carteiras da comparação, quando ela está ligada.
+- **Últimas operações:** cada compra e venda com preço, valor, resultado e motivo.
+
+No botão **Configurações** você muda, **sem religar o robô**:
+
+- **Pares analisados:** adicione ou remova moedas (até 20). Um par removido com posição aberta continua
+  sendo vigiado até ser vendido.
+- **Regras de compra:** filtro de tendência, filtro de mercado, horário da bolsa para ações tokenizadas e
+  máximo de posições abertas.
+- **Estratégia:** escolha uma estratégia pronta ou ajuste à mão o tamanho das velas (15 min a 4 h), o RSI
+  máximo, as velas de confirmação, o stop-loss, o take-profit e a proteção de ganho.
+
+## Comparação de estratégias
+
+A comparação roda **cinco carteiras simuladas** ao mesmo tempo, cada uma começando com 1.000 USDT, com os
+mesmos preços e os mesmos pares do robô principal. Ela nunca envia ordens e não mexe no robô principal.
+
+| Carteira | O que muda em relação à regra original |
 |---|---|
-| `config.json` | Pares, estratégia e limites de risco |
-| `chaves.env` | Suas chaves da Demo (não compartilhe; o `.gitignore` impede que vá para o GitHub) |
-| `iniciar_robo.py` | Liga o robô |
-| `COMPARAR_ESTRATEGIAS.bat` | Liga a comparação ao vivo de 5 versões da estratégia, no papel (veja REGRAS.md, seção 10b) |
-| `abrir_painel.py` | Abre o painel no navegador |
-| `dados/robo.log` | Registro detalhado de tudo que o robô fez |
-| `bot/estrategia.py` | Regras de compra e venda |
-| `bot/motor.py` | Ciclo principal e regras de risco |
+| Regra original | nada: é a referência (velas de 15 min, RSI 70, stop 2%, take 4%) |
+| 1h + RSI 60 + stop 4% / take 8% | velas de 1 hora, RSI máximo 60, stop-loss de 4% e take-profit de 8% |
+| Proteção de ganho | depois de subir 1,5%, vende se o preço voltar para +0,2% |
+| Velas de 1 hora | as mesmas regras, com velas de 1 hora |
+| RSI máximo 60 | não compra com RSI em 60 ou mais |
+
+Cada uma dessas estratégias também pode ser escolhida para o robô principal, no painel. As carteiras da
+comparação ficam sem o filtro de mercado, para mostrar o que teria acontecido sem ele. Detalhes na seção
+10b do [REGRAS.md](REGRAS.md).
+
+## Configurações
+
+O arquivo `config.json` guarda os valores de partida. O que pode ser mudado no painel passa a valer
+pelo painel depois de salvo; o resto só muda editando o arquivo e religando o robô.
+
+| Campo | Padrão | Para que serve | No painel? |
+|---|---|---|---|
+| `modo` | `papel` | `papel` simula as ordens; `demo` envia para a conta Demo | não |
+| `fonte_precos_no_modo_papel` | `producao` | de onde vêm os preços no modo papel (`producao` só lê, sem chaves) | não |
+| `pares` | BTC e NVDAB | pares da primeira vez que o robô liga | sim |
+| `intervalo_vela` | `15m` | tamanho das velas da estratégia | sim |
+| `verificar_a_cada_segundos` | 15 | intervalo entre os ciclos | não |
+| `estrategia.media_rapida` / `media_lenta` | 9 / 21 | médias do cruzamento | não |
+| `estrategia.rsi_maximo_para_comprar` | 70 | RSI a partir do qual não compra | sim |
+| `estrategia.filtro_tendencia` / `media_tendencia` | ligado / 200 | só compra acima da média longa | sim |
+| `estrategia.acoes_somente_no_horario_da_bolsa` | ligado | ações tokenizadas só no pregão americano | sim |
+| `risco.percentual_do_saldo_por_operacao` | 10 | % do dinheiro livre em cada compra | não |
+| `risco.maximo_posicoes_abertas` | 5 | posições abertas ao mesmo tempo | sim |
+| `risco.stop_loss_percentual` / `take_profit_percentual` | 2 / 4 | quedas e altas que forçam a venda | sim |
+| `risco.perda_maxima_diaria_percentual` | 5 | perda no dia que pausa as compras | não |
+| `papel.saldo_inicial_usdt` / `taxa_percentual` | 1000 / 0,1 | saldo e taxa da simulação | não |
+| `painel.porta` | 8050 | porta do painel no navegador | não |
+
+A lista completa, com os limites de cada valor, está na seção 11 do [REGRAS.md](REGRAS.md).
+
+## Ligar, parar e religar
+
+- **Parar o robô:** `Ctrl+C` na janela dele **ou** crie um arquivo chamado `PARAR` (sem extensão) na pasta
+  do projeto. Apague esse arquivo antes de ligar de novo, senão o robô para logo ao ligar.
+- **Parar a comparação:** `Ctrl+C` na janela dela ou crie o arquivo `PARAR_COMPARACAO`.
+- **Posições abertas continuam abertas** quando o robô para. Ao religar, ele as reconhece e continua
+  cuidando delas.
+- **Atenção:** stop-loss e take-profit só funcionam com o robô ligado. Com ele desligado, ninguém vigia as
+  posições.
+- Se a Binance não responder ao ligar, o robô espera e tenta de novo a cada minuto, em vez de fechar.
+
+## Onde ficam os dados
+
+Tudo fica na pasta `dados/`, que é só sua e não vai para o GitHub:
+
+| Arquivo | O que guarda |
+|---|---|
+| `dados/robo_papel.db` | saldo simulado, posições, operações e histórico do modo papel |
+| `dados/robo_demo.db` | o mesmo, para o modo Demo |
+| `dados/robo.log` | registro detalhado de tudo que o robô fez e por quê |
+| `dados/comparacao/*.db` | uma carteira da comparação em cada arquivo |
+| `dados/comparacao/comparacao.log` | registro da comparação |
+
+Para **recomeçar do zero** no modo papel, pare o robô e apague `dados/robo_papel.db`.
+
+## Estrutura do projeto
+
+```
+robo_trading/
+├── iniciar_robo.py          liga o robô
+├── abrir_painel.py          liga o painel no navegador
+├── iniciar_comparacao.py    liga a comparação de estratégias
+├── *.bat                    atalhos de dois cliques para o Windows
+├── config.json              valores de partida (pares, estratégia, risco)
+├── chaves.env.exemplo       modelo do arquivo de chaves da Demo
+├── REGRAS.md                todas as regras do robô, em detalhe
+├── bot/
+│   ├── motor.py             ciclo principal, proteções e limites de risco
+│   ├── estrategia.py        sinal de compra e venda (médias e RSI)
+│   ├── indicadores.py       média exponencial e RSI
+│   ├── filtro_mercado.py    filtro de mercado (BTC e maioria dos pares)
+│   ├── mercado.py           horário da bolsa americana e ações tokenizadas
+│   ├── exchange.py          conexão com a Binance (com a trava de somente leitura)
+│   ├── corretoras.py        execução das ordens no papel e na Demo
+│   ├── armazenamento.py     banco de dados SQLite
+│   ├── comparacao.py        carteiras da comparação de estratégias
+│   ├── config.py            leitura e validação das configurações (e a trava da conta Demo)
+│   └── painel.py            painel no navegador
+└── testes/
+    └── teste_offline.py     testes sem internet, com uma Binance falsa
+```
+
+## Problemas comuns
+
+| Problema | O que fazer |
+|---|---|
+| `python` não é reconhecido | Reinstale o Python marcando **"Add Python to PATH"** ou use `py` no lugar de `python`. |
+| O robô fecha logo ao ligar | Veja se existe um arquivo `PARAR` na pasta e apague. A mensagem de erro também fica em `dados/robo.log`. |
+| "Por segurança, este robô só opera na conta Demo" | O `url_api` do `config.json` foi alterado. Volte para `https://demo-api.binance.com`. |
+| "Modo demo precisa das chaves" | Crie o `chaves.env` a partir do `chaves.env.exemplo` (passo 5 dos primeiros passos). |
+| Um par sumiu da lista ao ligar | Ele não existe na fonte de preços. Isso acontece, por exemplo, com ações tokenizadas indisponíveis na sua região. O log avisa. |
+| O painel não abre | Confira se o `abrir_painel.py` está rodando e acesse http://localhost:8050. |
+| O robô não compra nada | Veja o motivo em **Última decisão do robô**: filtro de tendência, filtro de mercado, RSI, limite diário ou máximo de posições. |
 
 ## Contribuir
-Sugestões e correções são bem-vindas por **Pull Request**. Leia antes o [CONTRIBUTING.md](CONTRIBUTING.md):
-ele explica como propor uma mudança e as regras de segurança que todo PR precisa respeitar.
-Antes de abrir o PR, rode os testes no seu computador (`python -m testes.teste_offline`).
 
-## Avisos importantes
-- Resultados na conta Demo não garantem resultados na conta real: na real há mais deslizamento de
-  preço, liquidez diferente e o fator emocional.
-- O par NVDABUSDT (Nvidia tokenizada) depende da disponibilidade de bStocks para a sua conta e região.
-  Se ele não estiver disponível, o robô avisa ao ligar. Basta tirá-lo da lista em `config.json`.
-- Isto é uma ferramenta de estudo, não uma recomendação de investimento.
+Sugestões e correções são bem-vindas por **Pull Request**. Leia antes o [CONTRIBUTING.md](CONTRIBUTING.md):
+ele explica o passo a passo e as regras de segurança que todo PR precisa respeitar. Antes de abrir o PR,
+rode os testes no seu computador (`python -m testes.teste_offline`).
